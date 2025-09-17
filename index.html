@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Advanced Dhaun / Drum Machine</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --accent:#ff7a59; --muted:#91a3b9;
+    }
+    *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,"Noto Sans",sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#051025 0%, #071326 60%);color:#e6eef8;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    .app{width:100%;max-width:1100px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:14px;padding:18px;box-shadow:0 6px 40px rgba(2,6,23,.6)}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+    header h1{margin:0;font-size:20px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:14px}
+    .left{background:var(--card);padding:14px;border-radius:10px}
+    .right{background:var(--card);padding:14px;border-radius:10px;height:100%}
+    .pads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+    .pad{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border:1px solid rgba(255,255,255,0.03);padding:18px;border-radius:8px;text-align:center;cursor:pointer;user-select:none;box-shadow:0 6px 18px rgba(2,6,23,.6);transition:transform .08s, box-shadow .08s}
+    .pad.active{transform:translateY(-6px);box-shadow:0 18px 36px rgba(0,0,0,.6);border-color:var(--accent)}
+    .pad kbd{display:block;margin-bottom:6px;background:rgba(255,255,255,0.04);padding:6px 8px;border-radius:6px;font-weight:600;color:var(--muted)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .control{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;flex:1;min-width:120px}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    input[type=range]{width:100%}
+    button{background:var(--accent);border:none;padding:10px 12px;border-radius:8px;color:#072028;font-weight:700;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+    canvas{width:100%;height:160px;border-radius:8px;display:block;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(0,0,0,0.03))}
+    .list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+    .row{display:flex;gap:8px;align-items:center}
+    .small{font-size:13px;color:var(--muted)}
+    footer{margin-top:10px;text-align:right;color:var(--muted);font-size:13px}
+    .meter{height:8px;background:rgba(255,255,255,0.03);border-radius:4px;overflow:hidden}
+    .meter > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#ffc07a);width:0%}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <h1>Advanced Dhaun / Drum Machine</h1>
+      <div class="small">कीमॅप: A S D F G H J K — रिकॉर्ड करें, लूप चलाएँ, और एक्सपोर्ट करें</div>
+    </header>
+
+    <div class="grid">
+      <section class="left">
+        <div class="pads" id="pads">
+          <!-- pads created by JS -->
+        </div>
+
+        <div class="controls">
+          <div class="control">
+            <label>Tempo (BPM) <span id="bpmLabel">120</span></label>
+            <input id="bpm" type="range" min="60" max="200" value="120">
+          </div>
+          <div class="control">
+            <label>Swing (%) <span id="swingLabel">0</span></label>
+            <input id="swing" type="range" min="0" max="60" value="0">
+          </div>
+          <div class="control">
+            <label>Master Volume</label>
+            <input id="masterVol" type="range" min="0" max="100" value="90">
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="playBtn" class="ghost">Play Loop</button>
+          <button id="metBtn" class="ghost">Metronome: OFF</button>
+          <button id="recBtn">Start Record</button>
+          <button id="exportBtn" class="ghost">Export WAV</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <canvas id="viz"></canvas>
+        </div>
+
+        <div class="list">
+          <div class="row small"><div style="flex:1">Loop length (bars)</div>
+            <select id="bars"><option>1</option><option selected>2</option><option>4</option></select>
+          </div>
+          <div class="row small"><div style="flex:1">Play position</div><div style="width:40%"><div class="meter"><i id="posMeter"></i></div></div></div>
+        </div>
+
+      </section>
+
+      <aside class="right">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="small">Pads (sound types):</div>
+          <div class="small">A: Kick — S: Snare — D: Closed Hat — F: Open Hat</div>
+          <div class="small">G: Tom — H: Rim — J: Clap — K: Perc</div>
+
+          <hr style="border:none;height:1px;background:rgba(255,255,255,0.02);margin:10px 0">
+
+          <div class="small">Record Status: <strong id="recStatus">Idle</strong></div>
+          <div class="small">Recorded events: <span id="evCount">0</span></div>
+          <div class="small">Latency (scheduling): <span id="latency">0.05</span>s</div>
+
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button id="clearBtn" class="ghost">Clear Recording</button>
+            <button id="stopBtn" class="ghost">Stop All</button>
+          </div>
+
+          <div style="margin-top:14px">
+            <label class="small">Filter (lowpass freq)</label>
+            <input id="filterFreq" type="range" min="200" max="10000" value="12000">
+          </div>
+
+          <div style="margin-top:10px">
+            <label class="small">Reverb/Space (feedback delay)</label>
+            <input id="fx" type="range" min="0" max="0.95" step="0.01" value="0.36">
+          </div>
+
+          <div style="margin-top:10px">
+            <label class="small">Download Preview</label>
+            <div style="display:flex;gap:8px;margin-top:6px">
+              <button id="downloadRendered" class="ghost">Download 10s Render</button>
+              <button id="downloadRecorded" class="ghost">Download Recorded Loop</button>
+            </div>
+          </div>
+
+        </div>
+      </aside>
+    </div>
+
+    <footer>Made with Web Audio — Lalit style 😉</footer>
+  </div>
+
+  <script>
+  // Advanced Drum Machine — Web Audio
+  (function(){
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    let masterGain = ctx.createGain(); masterGain.gain.value = 0.9; masterGain.connect(ctx.destination);
+
+    // For export: route through MediaStreamDestination so MediaRecorder can capture
+    const destStream = ctx.createMediaStreamDestination();
+    masterGain.connect(destStream);
+
+    // analyser for viz
+    const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+    masterGain.connect(analyser);
+
+    // simple lowpass filter
+    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 12000;
+    filter.connect(masterGain);
+
+    // fx: feedback delay for 'spacey' reverb-ish effect
+    const delay = ctx.createDelay(); delay.delayTime.value = 0.15;
+    const fb = ctx.createGain(); fb.gain.value = 0.36;
+    delay.connect(fb); fb.connect(delay);
+    delay.connect(filter);
+
+    // connect front: source -> delay -> filter -> master
+    const front = ctx.createGain();
+    front.connect(delay);
+    front.connect(filter);
+
+    // playback scheduling settings
+    let bpm = 120;
+    let swing = 0;
+    let bars = 2;
+    let loopLength = () => (60 / bpm) * 4 * bars; // seconds
+    let isPlaying = false;
+    let isMetronome = false;
+    let playInterval = null;
+    let schedulerTimer = null;
+    const scheduleAhead = 0.1; // schedule 100ms ahead
+    const lookahead = 25; // ms
+    let currentLoopStart = 0;
+    let startTimeOffset = 0;
+    let recording = false;
+    const recordedEvents = []; // {time: secondsFromLoopStart, pad: id}
+    let recordedLength = 0;
+
+    // pad definitions (synth parameters)
+    const padDefs = [
+      { id:'A', name:'Kick', type:'kick' },
+      { id:'S', name:'Snare', type:'snare' },
+      { id:'D', name:'CHat', type:'hatc' },
+      { id:'F', name:'OHat', type:'hato' },
+      { id:'G', name:'Tom', type:'tom' },
+      { id:'H', name:'Rim', type:'rim' },
+      { id:'J', name:'Clap', type:'clap' },
+      { id:'K', name:'Perc', type:'perc' },
+    ];
+
+    // create pads UI
+    const padsContainer = document.getElementById('pads');
+    padDefs.forEach((p,i)=>{
+      const el = document.createElement('div');
+      el.className = 'pad';
+      el.dataset.pad = i;
+      el.innerHTML = `<kbd>${p.id}</kbd><div>${p.name}</div>`;
+      el.addEventListener('mousedown', ()=>triggerPad(i));
+      padsContainer.appendChild(el);
+    });
+
+    // UI elements
+    const bpmEl = document.getElementById('bpm');
+    const bpmLabel = document.getElementById('bpmLabel');
+    const swingEl = document.getElementById('swing');
+    const swingLabel = document.getElementById('swingLabel');
+    const masterVolEl = document.getElementById('masterVol');
+    const playBtn = document.getElementById('playBtn');
+    const metBtn = document.getElementById('metBtn');
+    const recBtn = document.getElementById('recBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const barsEl = document.getElementById('bars');
+    const recStatus = document.getElementById('recStatus');
+    const evCount = document.getElementById('evCount');
+    const latencyEl = document.getElementById('latency');
+    const posMeter = document.getElementById('posMeter');
+    const clearBtn = document.getElementById('clearBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const filterFreq = document.getElementById('filterFreq');
+    const fxEl = document.getElementById('fx');
+    const downloadRendered = document.getElementById('downloadRendered');
+    const downloadRecorded = document.getElementById('downloadRecorded');
+
+    // viz setup
+    const canvas = document.getElementById('viz');
+    const ctx2d = canvas.getContext('2d');
+    function resizeCanvas(){ canvas.width = canvas.clientWidth * devicePixelRatio; canvas.height = canvas.clientHeight * devicePixelRatio; ctx2d.scale(devicePixelRatio, devicePixelRatio) }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // keyboard mapping
+    const keyMap = {'a':0,'s':1,'d':2,'f':3,'g':4,'h':5,'j':6,'k':7};
+    window.addEventListener('keydown', (e)=>{
+      if(e.repeat) return;
+      const idx = keyMap[e.key.toLowerCase()];
+      if(idx !== undefined) triggerPad(idx);
+    });
+
+    // master volume
+    masterVolEl.addEventListener('input', ()=>{ masterGain.gain.value = masterVolEl.value/100 });
+
+    // filter freq
+    filterFreq.addEventListener('input', ()=>{ filter.frequency.value = Number(filterFreq.value) });
+
+    // fx feedback
+    fxEl.addEventListener('input', ()=>{ fb.gain.value = Number(fxEl.value) });
+
+    // bpm & swing
+    bpmEl.addEventListener('input', ()=>{
+      bpm = Number(bpmEl.value);
+      bpmLabel.textContent = bpm;
+    });
+    swingEl.addEventListener('input', ()=>{
+      swing = Number(swingEl.value);
+      swingLabel.textContent = swing;
+    });
+
+    barsEl.addEventListener('change', ()=>{ bars = Number(barsEl.value) });
+
+    // pads trigger function (scheduler aware)
+    function triggerPad(index, when = ctx.currentTime){
+      const def = padDefs[index];
+      flashPad(index);
+      playSound(def.type, when);
+      if(recording){
+        // record time relative to loop start
+        const now = ctx.currentTime;
+        const rel = ((now - currentLoopStart) % loopLength() + loopLength()) % loopLength();
+        recordedEvents.push({time: rel, pad: index});
+        evCount.textContent = recordedEvents.length;
+      }
+    }
+
+    // scheduling loop: iterate in small steps, schedule upcoming events
+    let nextNoteTime = 0;
+    let loopPosition = 0; // seconds into loop
+    function scheduler(){
+      const now = ctx.currentTime;
+      while (nextNoteTime < now + scheduleAhead) {
+        // schedule metronome click if needed
+        // no per-step events by default; we play on user input or recorded events on playback
+        nextNoteTime += 0.02; // dummy step
+      }
+      schedulerTimer = setTimeout(scheduler, lookahead);
+    }
+
+    // Visualizer draw
+    function drawViz(){
+      requestAnimationFrame(drawViz);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ctx2d.clearRect(0,0,w,h);
+      const bufferLength = analyser.frequencyBinCount;
+      const data = new Uint8Array(bufferLength);
+      analyser.getByteFrequencyData(data);
+
+      // draw bars
+      const barWidth = w / bufferLength * 2.5;
+      let x = 0;
+      for(let i=0;i<bufferLength;i++){
+        const v = data[i]/255;
+        const barHeight = (v) * h;
+        ctx2d.fillStyle = `rgba(255,122,89,${0.4 + v*0.6})`;
+        ctx2d.fillRect(x, h - barHeight, barWidth, barHeight);
+        x += barWidth + 1;
+      }
+
+      // play position meter update
+      if(isPlaying){
+        const pos = ((ctx.currentTime - currentLoopStart) % loopLength()) / loopLength() * 100;
+        posMeter.style.width = pos + '%';
+      } else {
+        posMeter.style.width = '0%';
+      }
+    }
+    drawViz();
+
+    // pad flash
+    function flashPad(index){
+      const el = padsContainer.querySelector(`.pad[data-pad="${index}"]`);
+      if(!el) return;
+      el.classList.add('active');
+      setTimeout(()=>el.classList.remove('active'),120);
+    }
+
+    // synth sound generators
+    function playSound(type, when = ctx.currentTime){
+      switch(type){
+        case 'kick': playKick(when); break;
+        case 'snare': playSnare(when); break;
+        case 'hatc': playHiHatClosed(when); break;
+        case 'hato': playHiHatOpen(when); break;
+        case 'tom': playTom(when); break;
+        case 'rim': playRim(when); break;
+        case 'clap': playClap(when); break;
+        case 'perc': playPerc(when); break;
+      }
+    }
+
+    function playKick(when){
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(150, when);
+      osc.frequency.exponentialRampToValueAtTime(50, when+0.25);
+      gain.gain.setValueAtTime(1, when);
+      gain.gain.exponentialRampToValueAtTime(0.001, when+0.5);
+      osc.connect(gain); gain.connect(front);
+      osc.start(when); osc.stop(when+0.6);
+    }
+
+    function playSnare(when){
+      // noise burst + tone
+      const bufferSize = 2*ctx.sampleRate;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for(let i=0;i<bufferSize;i++) output[i] = Math.random()*2-1;
+      const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer;
+      const noiseGain = ctx.createGain(); noiseGain.gain.setValueAtTime(1, when);
+      noiseGain.gain.exponentialRampToValueAtTime(0.01, when+0.2);
+      noise.connect(noiseGain); noiseGain.connect(front);
+
+      const osc = ctx.createOscillator(); osc.type='triangle';
+      osc.frequency.setValueAtTime(180, when);
+      const oscGain = ctx.createGain(); oscGain.gain.setValueAtTime(0.6, when);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, when+0.2);
+      osc.connect(oscGain); oscGain.connect(front);
+
+      noise.start(when); noise.stop(when+0.25);
+      osc.start(when); osc.stop(when+0.25);
+    }
+
+    function playHiHatClosed(when){
+      const bandpass = ctx.createBiquadFilter(); bandpass.type='bandpass'; bandpass.frequency.value = 8000;
+      const bufferSize = 1*ctx.sampleRate/10;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for(let i=0;i<bufferSize;i++) output[i] = Math.random()*2-1;
+      const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.8, when); g.gain.exponentialRampToValueAtTime(0.001, when+0.06);
+      noise.connect(bandpass); bandpass.connect(g); g.connect(front);
+      noise.start(when); noise.stop(when+0.07);
+    }
+
+    function playHiHatOpen(when){
+      const bandpass = ctx.createBiquadFilter(); bandpass.type='highpass'; bandpass.frequency.value = 6000;
+      const bufferSize = 1*ctx.sampleRate/5;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for(let i=0;i<bufferSize;i++) output[i] = Math.random()*2-1;
+      const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.6, when); g.gain.exponentialRampToValueAtTime(0.001, when+0.45);
+      noise.connect(bandpass); bandpass.connect(g); g.connect(front);
+      noise.start(when); noise.stop(when+0.5);
+    }
+
+    function playTom(when){
+      const osc = ctx.createOscillator(); osc.type='sine';
+      const g = ctx.createGain();
+      osc.frequency.setValueAtTime(250, when); osc.frequency.exponentialRampToValueAtTime(120, when+0.25);
+      g.gain.setValueAtTime(0.8, when); g.gain.exponentialRampToValueAtTime(0.001, when+0.5);
+      osc.connect(g); g.connect(front);
+      osc.start(when); osc.stop(when+0.6);
+    }
+
+    function playRim(when){
+      const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate/10, ctx.sampleRate);
+      const out = noiseBuffer.getChannelData(0);
+      for(let i=0;i<out.length;i++) out[i] = Math.random()*2-1;
+      const n = ctx.createBufferSource(); n.buffer = noiseBuffer;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.8, when); g.gain.exponentialRampToValueAtTime(0.01, when+0.12);
+      n.connect(g); g.connect(front);
+      n.start(when); n.stop(when+0.14);
+    }
+
+    function playClap(when){
+      // multiple noise hits slightly offset
+      for(let i=0;i<3;i++){
+        const t = when + i*0.01;
+        const bufferSize = ctx.sampleRate/10;
+        const buf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const dat = buf.getChannelData(0);
+        for(let j=0;j<bufferSize;j++) dat[j] = (Math.random()*2-1) * (1 - j/bufferSize);
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.6/(i+1), t); g.gain.exponentialRampToValueAtTime(0.001, t+0.25);
+        src.connect(g); g.connect(front);
+        src.start(t); src.stop(t+0.3);
+      }
+    }
+
+    function playPerc(when){
+      const osc = ctx.createOscillator(); osc.type='square';
+      const g = ctx.createGain();
+      osc.frequency.setValueAtTime(1200, when); osc.frequency.exponentialRampToValueAtTime(400, when+0.08);
+      g.gain.setValueAtTime(0.4, when); g.gain.exponentialRampToValueAtTime(0.001, when+0.22);
+      osc.connect(g); g.connect(front);
+      osc.start(when); osc.stop(when+0.3);
+    }
+
+    // Metronome click
+    function metronomeClick(time){
+      const o = ctx.createOscillator(); const g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = 1000;
+      g.gain.setValueAtTime(0.5, time); g.gain.exponentialRampToValueAtTime(0.001, time+0.05);
+      o.connect(g); g.connect(front);
+      o.start(time); o.stop(time+0.06);
+    }
+
+    // Playback recorded events in loop
+    function startLoop(){
+      if(isPlaying) return;
+      isPlaying = true;
+      currentLoopStart = ctx.currentTime + 0.05; // small delay to allow scheduling
+      const len = loopLength();
+      // schedule initial recorded events
+      scheduleLoop(currentLoopStart);
+      // start periodic rescheduling
+      playBtn.textContent = 'Playing';
+      playBtn.classList.remove('ghost');
+      schedulerTimer = setTimeout(refillLoop, (len - 0.02) * 1000);
+      // optional: metronome ticking
+      if(isMetronome) scheduleMetronome(currentLoopStart);
+    }
+
+    function refillLoop(){
+      if(!isPlaying) return;
+      const len = loopLength();
+      currentLoopStart += len;
+      scheduleLoop(currentLoopStart);
+      if(isMetronome) scheduleMetronome(currentLoopStart);
+      schedulerTimer = setTimeout(refillLoop, (len - 0.02) * 1000);
+    }
+
+    function scheduleLoop(loopStartTime){
+      const len = loopLength();
+      // schedule recorded events
+      recordedEvents.forEach(ev=>{
+        const t = loopStartTime + ev.time;
+        // apply swing: if event is on 'off-beat' (e.g., 8th note odd), push slightly
+        const scheduled = applySwing(ev.time, t - loopStartTime) + loopStartTime;
+        triggerPad(ev.pad, scheduled);
+      });
+    }
+
+    function applySwing(evTime, rel){
+      // simplistic: if event falls on 8th note off-beat (between 0.25 and 0.75 of quarter), shift by swing amount
+      // convert rel seconds -> 16th grid
+      const sixteenth = (60/bpm)/4;
+      const pos16 = Math.round(rel / sixteenth);
+      // if odd 16th (off-beat), push later by swing%
+      if(pos16 % 2 === 1){
+        const delay = sixteenth * (swing/100);
+        return ctx.currentTime + delay; // scheduled relative adjust — we'll not use precise here to keep simple
+      }
+      return ctx.currentTime;
+    }
+
+    function stopLoop(){
+      isPlaying = false;
+      playBtn.textContent = 'Play Loop';
+      playBtn.classList.add('ghost');
+      if(schedulerTimer) { clearTimeout(schedulerTimer); schedulerTimer = null }
+    }
+
+    // schedule metronome for whole bars
+    function scheduleMetronome(startTime){
+      const len = loopLength();
+      const beats = bars * 4;
+      for(let b=0;b<beats;b++){
+        const t = startTime + (b * (60/bpm));
+        metronomeClick(t);
+      }
+    }
+
+    // Recording control
+    recBtn.addEventListener('click', ()=>{
+      if(!recording){
+        // start recording
+        recordedEvents.length = 0;
+        recordedLength = loopLength();
+        recording = true;
+        recStatus.textContent = 'Recording...';
+        recBtn.textContent = 'Stop Record';
+        currentLoopStart = ctx.currentTime;
+      } else {
+        recording = false;
+        recStatus.textContent = 'Idle';
+        recBtn.textContent = 'Start Record';
+        evCount.textContent = recordedEvents.length;
+        recordedLength = loopLength();
+      }
+    });
+
+    // clear recording
+    clearBtn.addEventListener('click', ()=>{
+      recordedEvents.length = 0; evCount.textContent = 0; recStatus.textContent = 'Idle';
+    });
+
+    // stop all sounds (close contexts by increasing gain)
+    stopBtn.addEventListener('click', ()=>{ /* no global stop available for scheduled sources — we recreate context instead */ window.location.reload() });
+
+    // play/stop
+    playBtn.addEventListener('click', ()=>{
+      if(!isPlaying) startLoop(); else stopLoop();
+    });
+
+    metBtn.addEventListener('click', ()=>{
+      isMetronome = !isMetronome;
+      metBtn.textContent = 'Metronome: ' + (isMetronome ? 'ON' : 'OFF');
+      metBtn.classList.toggle('ghost', !isMetronome);
+    });
+
+    // export: use MediaRecorder on ctx.mediaStreamDestination
+    exportBtn.addEventListener('click', async ()=>{
+      // brief preview: play recorded events into a temporary offline render? Simpler: record live playback for loopLength seconds via MediaRecorder
+      const tlen = loopLength();
+      const recorder = new MediaRecorder(destStream.stream);
+      const chunks = [];
+      recorder.ondataavailable = e => chunks.push(e.data);
+      recorder.onstop = ()=> {
+        const blob = new Blob(chunks, {type:'audio/webm'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download='dhaun_loop.webm'; a.click();
+        URL.revokeObjectURL(url);
+      };
+      // start playback silently and record
+      recorder.start();
+      // schedule recorded events starting shortly
+      const s = ctx.currentTime + 0.05;
+      scheduleLoop(s);
+      if(isMetronome) scheduleMetronome(s);
+      setTimeout(()=>recorder.stop(), (tlen + 0.2)*1000);
+    });
+
+    // downloadRendered: render 10s render by scheduling some pattern and recording using MediaRecorder
+    downloadRendered.addEventListener('click', ()=>{
+      const renderDuration = 10;
+      const rec = new MediaRecorder(destStream.stream);
+      const data = [];
+      rec.ondataavailable = e => data.push(e.data);
+      rec.onstop = ()=>{
+        const blob = new Blob(data, {type:'audio/webm'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download='rendered_preview.webm'; a.click();
+        URL.revokeObjectURL(url);
+      };
+      // create a simple arpeggiated demo during render
+      rec.start();
+      const startT = ctx.currentTime + 0.05;
+      for(let i=0;i<renderDuration*4;i++){
+        const t = startT + i*0.25;
+        playKick(t + (i%4===0?0:0));
+        if(i%2===1) playHiHatClosed(t);
+        if(i%4===1) playSnare(t+0.01);
+      }
+      setTimeout(()=>rec.stop(), (renderDuration+0.2)*1000);
+    });
+
+    // downloadRecorded: play recorded events and capture
+    downloadRecorded.addEventListener('click', ()=>{
+      if(recordedEvents.length === 0){
+        alert('No recorded events to download. Record something first.');
+        return;
+      }
+      const tlen = loopLength();
+      const rec = new MediaRecorder(destStream.stream);
+      const data = [];
+      rec.ondataavailable = e => data.push(e.data);
+      rec.onstop = ()=>{
+        const blob = new Blob(data, {type:'audio/webm'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download='recorded_loop.webm'; a.click();
+        URL.revokeObjectURL(url);
+      };
+      rec.start();
+      const startT = ctx.currentTime + 0.05;
+      recordedEvents.forEach(ev => {
+        const t = startT + ev.time;
+        triggerPad(ev.pad, t);
+      });
+      if(isMetronome) scheduleMetronome(startT);
+      setTimeout(()=>rec.stop(), (tlen+0.2)*1000);
+    });
+
+    // small UX: latency display
+    function updateLatency(){
+      latencyEl.textContent = scheduleAhead.toFixed(2);
+    }
+    updateLatency();
+
+    // initial states
+    masterGain.gain.value = masterVolEl.value/100;
+    filter.frequency.value = filterFreq.value;
+    fb.gain.value = fxEl.value;
+
+    // start a lightweight scheduler to keep things ticked (not strictly necessary, but keeps UI responsive)
+    setInterval(()=>{},1000);
+
+    // ensure AudioContext resumes on user gesture (browsers block autoplay)
+    document.addEventListener('click', ()=>{ if(ctx.state === 'suspended') ctx.resume() }, {once:true});
+
+    // Done
+  })();
+  </script>
+</body>
+</html>
